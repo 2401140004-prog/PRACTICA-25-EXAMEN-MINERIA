@@ -1,0 +1,433 @@
+---
+title: "CASA COMETA"
+subtitle: "Reporte Ejecutivo Financiero - Metodología RAFA"
+author: "Dirección de Ingeniería Financiera"
+date: "`r format(Sys.Date(), '%d de %B de %Y')`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    latex_engine: xelatex
+header-includes:
+- \usepackage{xcolor}
+- \usepackage{colortbl}
+- \usepackage{booktabs}
+- \usepackage{fancyhdr}
+- \definecolor{azulPastel}{HTML}{A7C7E7}
+- \definecolor{lilaPastel}{HTML}{C3B1E1}
+- \definecolor{lilaOscuro}{HTML}{5D478B}
+- \definecolor{azulOscuro}{HTML}{3B5998}
+- \pagestyle{fancy}
+- \fancyhead[L]{\color{lilaOscuro}\textbf{CASA COMETA} | Reporte Financiero}
+- \fancyhead[R]{\color{azulOscuro}Método RAFA}
+- \fancyfoot[C]{\thepage}
+---
+
+```{r informe_completo, echo=FALSE, warning=FALSE, message=FALSE, results='asis', fig.align='center', fig.width=7.5, fig.height=4.0}
+library(readxl)
+library(ggplot2)
+library(knitr)
+library(scales)
+
+archivo_excel <- "Casa_Cometa_Ventas_Hidalgo (1) (1).xlsm"
+hojas_excel   <- excel_sheets(archivo_excel)
+
+hoja_ventas <- grep("venta|base|datos", hojas_excel, ignore.case = TRUE, value = TRUE)
+empresa <- if (length(hoja_ventas) > 0) {
+  read_excel(archivo_excel, sheet = hoja_ventas[1])
+} else {
+  read_excel(archivo_excel, sheet = 1)
+}
+
+colnames(empresa) <- trimws(colnames(empresa))
+
+if ("Ganancia" %in% colnames(empresa) && !"Utilidad" %in% colnames(empresa)) {
+  empresa[["Utilidad"]] <- empresa[["Ganancia"]]
+}
+if (!"Utilidad" %in% colnames(empresa)) {
+  empresa[["Utilidad"]] <- empresa[["Ventas"]] - empresa[["Costos"]] - empresa[["Gastos"]]
+}
+
+col_pago <- grep("pago", colnames(empresa), ignore.case = TRUE, value = TRUE)
+if (length(col_pago) > 0 && col_pago[1] != "FormaPago") {
+  empresa[["FormaPago"]] <- empresa[[col_pago[1]]]
+}
+
+col_cat <- grep("categor", colnames(empresa), ignore.case = TRUE, value = TRUE)
+if (length(col_cat) > 0 && col_cat[1] != "Categoria") {
+  empresa[["Categoria"]] <- empresa[[col_cat[1]]]
+}
+
+if ("Fecha" %in% colnames(empresa)) {
+  empresa[["Fecha"]] <- as.Date(empresa[["Fecha"]])
+  empresa[["Mes_Num"]] <- as.numeric(format(empresa[["Fecha"]], "%m"))
+  meses_es <- c("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+  empresa[["Mes"]] <- factor(meses_es[empresa[["Mes_Num"]]], levels = meses_es)
+}
+
+hoja_folios <- grep("folio", hojas_excel, ignore.case = TRUE, value = TRUE)
+
+if (length(hoja_folios) > 0) {
+  datos_folios <- read_excel(archivo_excel, sheet = hoja_folios[1])
+  colnames(datos_folios) <- trimws(colnames(datos_folios))
+  col_f <- grep("folio", colnames(datos_folios), ignore.case = TRUE, value = TRUE)
+  folios <- if (length(col_f) > 0) datos_folios[[col_f[1]]] else datos_folios[[1]]
+  origen_folios <- paste0("Pestaña '", hoja_folios[1], "'")
+} else {
+  col_f <- grep("folio", colnames(empresa), ignore.case = TRUE, value = TRUE)
+  folios <- if (length(col_f) > 0) empresa[[col_f[1]]] else empresa[[1]]
+  origen_folios <- "Hoja Principal de Ventas"
+}
+
+folios <- trimws(as.character(folios))
+folios <- folios[!is.na(folios) & folios != ""]
+
+res_cuales      <- folios[duplicated(folios)]
+res_cuantos_rep <- length(unique(res_cuales))
+res_cuantos_dif <- length(unique(folios))
+
+tema_casa_cometa <- theme_minimal(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", color = "#4B3F72", size = 13, margin = margin(b = 8)),
+    plot.subtitle = element_text(color = "#6B5B95", size = 10, margin = margin(b = 10)),
+    panel.grid.major = element_line(color = "#EAE6F8", linewidth = 0.5),
+    panel.grid.minor = element_blank(),
+    axis.title = element_text(face = "bold", color = "#4B3F72"),
+    axis.text = element_text(color = "#555555"),
+    legend.position = "bottom",
+    legend.title = element_text(face = "bold", color = "#4B3F72")
+  )
+
+total_registros  <- nrow(empresa)
+num_sucursales   <- length(unique(empresa[["Sucursal"]]))
+num_productos    <- length(unique(empresa[["Producto"]]))
+num_canales      <- ifelse("Canal" %in% colnames(empresa), length(unique(empresa[["Canal"]])), 1)
+
+valores_nulos    <- sum(is.na(empresa))
+cols_con_na      <- colnames(empresa)[colSums(is.na(empresa)) > 0]
+texto_na_cols    <- if (length(cols_con_na) == 0) "Ninguna columna tiene NA" else paste(cols_con_na, collapse = ", ")
+
+ventas_totales   <- sum(empresa[["Ventas"]], na.rm = TRUE)
+ticket_promedio  <- round(mean(empresa[["Ventas"]], na.rm = TRUE), 2)
+venta_maxima     <- max(empresa[["Ventas"]], na.rm = TRUE)
+venta_minima     <- min(empresa[["Ventas"]], na.rm = TRUE)
+unidades_totales <- sum(empresa[["Unidades"]], na.rm = TRUE)
+
+costos_totales   <- sum(empresa[["Costos"]], na.rm = TRUE)
+gastos_totales   <- sum(empresa[["Gastos"]], na.rm = TRUE)
+gasto_maximo     <- max(empresa[["Gastos"]], na.rm = TRUE)
+gasto_minimo     <- min(empresa[["Gastos"]], na.rm = TRUE)
+
+utilidad_total   <- sum(empresa[["Utilidad"]], na.rm = TRUE)
+utilidad_maxima  <- max(empresa[["Utilidad"]], na.rm = TRUE)
+utilidad_minima  <- min(empresa[["Utilidad"]], na.rm = TRUE)
+margen_global    <- round((utilidad_total / ventas_totales) * 100, 2)
+
+resumen_suc <- Reduce(function(x, y) merge(x, y, by = "Sucursal"), list(
+  aggregate(Ventas ~ Sucursal, empresa, sum),
+  aggregate(Costos ~ Sucursal, empresa, sum),
+  aggregate(Gastos ~ Sucursal, empresa, sum),
+  aggregate(Utilidad ~ Sucursal, empresa, sum)
+))
+resumen_suc[["Margen_Pct"]] <- round((resumen_suc[["Utilidad"]] / resumen_suc[["Ventas"]]) * 100, 2)
+resumen_suc[["Participacion_Pct"]] <- round((resumen_suc[["Ventas"]] / ventas_totales) * 100, 2)
+resumen_suc <- resumen_suc[order(-resumen_suc[["Utilidad"]]), ]
+
+ops_sucursal   <- table(empresa[["Sucursal"]])
+suc_cumplieron <- names(ops_sucursal[ops_sucursal >= 25])
+num_cumplieron <- sum(ops_sucursal >= 25)
+
+resumen_prod <- Reduce(function(x, y) merge(x, y, by = "Producto"), list(
+  aggregate(Unidades ~ Producto, empresa, sum),
+  aggregate(Ventas ~ Producto, empresa, sum),
+  aggregate(Gastos ~ Producto, empresa, sum),
+  aggregate(Utilidad ~ Producto, empresa, sum)
+))
+resumen_prod[["Margen"]] <- round((resumen_prod[["Utilidad"]] / resumen_prod[["Ventas"]]) * 100, 1)
+top10_prod       <- head(resumen_prod[order(-resumen_prod[["Utilidad"]]), ], 10)
+top5_gastos_prod <- head(resumen_prod[order(-resumen_prod[["Gastos"]]), ], 5)
+
+if ("Mes" %in% colnames(empresa)) {
+  resumen_mes <- merge(
+    aggregate(Ventas ~ Mes, empresa, sum),
+    aggregate(Utilidad ~ Mes, empresa, sum),
+    by = "Mes"
+  )
+  top3_meses <- head(resumen_mes[order(-resumen_mes[["Ventas"]]), ], 3)
+}
+
+operaciones_perdida <- empresa[empresa[["Utilidad"]] < 0, ]
+num_perdidas        <- nrow(operaciones_perdida)
+impacto_perdidas    <- sum(operaciones_perdida[["Utilidad"]], na.rm = TRUE)
+
+suc_max       <- resumen_suc[["Sucursal"]][which.max(resumen_suc[["Utilidad"]])]
+val_suc_max   <- dollar(max(resumen_suc[["Utilidad"]]))
+suc_min       <- resumen_suc[["Sucursal"]][which.min(resumen_suc[["Utilidad"]])]
+val_suc_min   <- dollar(min(resumen_suc[["Utilidad"]]))
+prod_max      <- resumen_prod[["Producto"]][which.max(resumen_prod[["Unidades"]])]
+unid_prod_max <- format(max(resumen_prod[["Unidades"]]), big.mark = ",")
+prod_min      <- resumen_prod[["Producto"]][which.min(resumen_prod[["Unidades"]])]
+unid_prod_min <- format(min(resumen_prod[["Unidades"]]), big.mark = ",")
+
+cat("\\newpage\n")
+cat("# Introducción y Perfil Corporativo\n\n")
+cat("**CASA COMETA** es una empresa comercializadora especializada en juguetes didácticos, recreativos y artículos de entretenimiento familiar con presencia multicanal en el estado de Hidalgo.\n\n")
+cat("Este informe ejecutivo proyecta el desempeño financiero de **CASA COMETA** bajo el **Método RAFA**:\n\n")
+cat("1. **R – Recopilación:** Validación e integración de registros, auditoría de folios y detección de datos faltantes.\n")
+cat("2. **A – Análisis:** Cálculo de indicadores financieros de ventas, costos, gastos y ganancias.\n")
+cat("3. **F – Filtrado:** Segmentación por sucursales, meses, canales, formas de pago, categorías y productos.\n")
+cat("4. **A – Acción:** Hallazgos críticos, cumplimiento de metas y recomendaciones estratégicas.\n\n")
+
+cat("# Fase 1 (RAFA): Recopilación, Datos Generales y Folios\n\n")
+print(kable(data.frame(
+  Concepto = c("Empresa", "Registros Analizados", "Sucursales", "Productos", "Canales",
+               "Total Valores Faltantes (NA)", "Columnas con NA", "Sucursales con Meta (>= 25 ops)"),
+  Detalle  = c("CASA COMETA", format(total_registros, big.mark = ","), num_sucursales, num_productos, num_canales,
+               valores_nulos, texto_na_cols, paste0(num_cumplieron, " (", paste(suc_cumplieron, collapse = ", "), ")"))
+), caption = "Datos Generales y Control de Calidad", align = c("l", "r")))
+cat("\n\n")
+
+cat("## Auditoría de Folios\n\n")
+texto_cuales <- if (length(res_cuales) == 0) {
+  "Ninguno (0 folios repetidos)"
+} else if (length(unique(res_cuales)) <= 25) {
+  paste(unique(res_cuales), collapse = ", ")
+} else {
+  paste0(paste(head(unique(res_cuales), 25), collapse = ", "), " ... (total ", res_cuantos_rep, " repetidos)")
+}
+
+print(kable(data.frame(
+  Pregunta = c(
+    "Fuente de Datos Auditada",
+    "1. ¿Cuáles folios se repiten?",
+    "2. ¿Cuántos folios distintos se repiten?",
+    "3. ¿Cuántos folios diferentes hay?"
+  ),
+  Resultado = c(
+    origen_folios,
+    texto_cuales,
+    format(res_cuantos_rep, big.mark = ","),
+    format(res_cuantos_dif, big.mark = ",")
+  )
+), caption = "Resultados de Auditoría de Folios", align = c("l", "r")))
+cat("\n\n")
+
+# --- GRÁFICA DE FOLIOS CON PORCENTAJES ---
+total_folios_rev      <- length(folios)
+folios_unicos_sin_rep <- res_cuantos_dif - res_cuantos_rep
+folios_con_dup        <- total_folios_rev - folios_unicos_sin_rep
+
+df_folios_graf <- data.frame(
+  Estado   = c("Folios Únicos (Sin duplicar)", "Folios con Duplicidad"),
+  Cantidad = c(folios_unicos_sin_rep, folios_con_dup)
+)
+df_folios_graf[["Porcentaje"]] <- round((df_folios_graf[["Cantidad"]] / sum(df_folios_graf[["Cantidad"]])) * 100, 2)
+df_folios_graf[["Etiqueta"]]   <- paste0(
+  format(df_folios_graf[["Cantidad"]], big.mark = ","),
+  "\n(", df_folios_graf[["Porcentaje"]], "%)"
+)
+
+g_folios <- ggplot(df_folios_graf, aes(x = 2, y = Cantidad, fill = Estado)) +
+  geom_col(width = 0.8, color = "white", linewidth = 1.2) +
+  coord_polar(theta = "y", start = 0) +
+  xlim(0.5, 2.5) +
+  geom_text(aes(label = Etiqueta), position = position_stack(vjust = 0.5),
+            color = "#3B3355", fontface = "bold", size = 3.8) +
+  scale_fill_manual(values = c("Folios Únicos (Sin duplicar)" = "#A7C7E7",
+                               "Folios con Duplicidad" = "#C3B1E1")) +
+  labs(
+    title    = "Integridad y Porcentaje de Duplicidad de Folios",
+    subtitle = paste0("Total de registros auditados: ", format(total_folios_rev, big.mark = ",")),
+    fill     = "Estatus del Folio"
+  ) +
+  theme_void() +
+  theme(
+    plot.title    = element_text(face = "bold", color = "#4B3F72", hjust = 0.5, size = 13, margin = margin(b = 4)),
+    plot.subtitle = element_text(color = "#6B5B95", hjust = 0.5, size = 10, margin = margin(b = 10)),
+    legend.position = "bottom",
+    legend.title  = element_text(face = "bold", color = "#4B3F72")
+  )
+print(g_folios)
+cat("\n\n")
+
+cols_mostrar <- intersect(c("Folio", "Fecha", "Sucursal", "Producto", "Unidades", "Ventas", "Costos", "Gastos", "Utilidad"), colnames(empresa))
+print(kable(head(empresa[, cols_mostrar], 6), digits = 2, caption = "Primeros 6 registros de la base de datos"))
+cat("\n\\newpage\n")
+
+cat("# Fase 2 (RAFA): Análisis de Indicadores Financieros\n\n")
+print(kable(data.frame(
+  Indicador = c("Ventas Totales", "Costos Totales", "Gastos Totales", "Ganancia / Utilidad Neta Total",
+                "Margen de Utilidad Global", "Unidades Vendidas", "Venta Promedio (Ticket)",
+                "Venta Más Alta", "Venta Más Baja",
+                "Ganancia Más Alta", "Ganancia Más Baja",
+                "Gasto Más Alto", "Gasto Más Bajo"),
+  Valor = c(dollar(ventas_totales), dollar(costos_totales), dollar(gastos_totales),
+            dollar(utilidad_total), paste0(margen_global, "%"), format(unidades_totales, big.mark = ","),
+            dollar(ticket_promedio), dollar(venta_maxima), dollar(venta_minima),
+            dollar(utilidad_maxima), dollar(utilidad_minima),
+            dollar(gasto_maximo), dollar(gasto_minimo))
+), caption = "Indicadores Financieros Globales - Casa Cometa", align = c("l", "r")))
+cat("\n\n")
+
+df_dist <- data.frame(
+  Concepto = factor(c("Costos", "Gastos", "Utilidad"), levels = c("Costos", "Gastos", "Utilidad")),
+  Importe  = c(costos_totales, gastos_totales, utilidad_total)
+)
+
+g1 <- ggplot(df_dist, aes(x = Concepto, y = Importe, fill = Concepto)) +
+  geom_col(width = 0.5, color = "#6B5B95", linewidth = 0.4) +
+  geom_text(aes(label = dollar(Importe)), vjust = -0.5, fontface = "bold", color = "#4B3F72", size = 3.8) +
+  scale_fill_manual(values = c("#A7C7E7", "#D8BFD8", "#B5EAD7")) +
+  scale_y_continuous(labels = dollar_format(), expand = expansion(mult = c(0, 0.15))) +
+  labs(title = "Distribución Financiera del Negocio", x = "", y = "Importe (MXN)") +
+  tema_casa_cometa + theme(legend.position = "none")
+print(g1)
+cat("\n\\newpage\n")
+
+cat("# Fase 3 (RAFA): Filtrado y Segmentación Comercial\n\n")
+cat("## Rentabilidad y Gastos por Sucursal\n\n")
+tabla_suc <- resumen_suc
+tabla_suc[["Ventas"]]   <- dollar(tabla_suc[["Ventas"]])
+tabla_suc[["Costos"]]   <- dollar(tabla_suc[["Costos"]])
+tabla_suc[["Gastos"]]   <- dollar(tabla_suc[["Gastos"]])
+tabla_suc[["Utilidad"]] <- dollar(tabla_suc[["Utilidad"]])
+tabla_suc[["Margen_Pct"]] <- paste0(tabla_suc[["Margen_Pct"]], "%")
+tabla_suc[["Participacion_Pct"]] <- paste0(tabla_suc[["Participacion_Pct"]], "%")
+
+print(kable(tabla_suc, row.names = FALSE,
+            col.names = c("Sucursal", "Ventas", "Costos", "Gastos", "Ganancia", "Margen", "Part."),
+            caption = "Resultados Financieros por Sucursal", align = c("l", rep("r", 6))))
+cat("\n\n")
+
+df_suc_long <- rbind(
+  data.frame(Sucursal = resumen_suc[["Sucursal"]], Rubro = "Ventas", Monto = resumen_suc[["Ventas"]]),
+  data.frame(Sucursal = resumen_suc[["Sucursal"]], Rubro = "Utilidad", Monto = resumen_suc[["Utilidad"]])
+)
+
+g2 <- ggplot(df_suc_long, aes(x = reorder(Sucursal, Monto), y = Monto, fill = Rubro)) +
+  geom_col(position = position_dodge(width = 0.7), width = 0.65, color = "#6B5B95", linewidth = 0.3) +
+  coord_flip() +
+  scale_fill_manual(values = c("Ventas" = "#A7C7E7", "Utilidad" = "#C3B1E1")) +
+  scale_y_continuous(labels = dollar_format(), expand = expansion(mult = c(0, 0.12))) +
+  labs(title = "Ventas y Ganancias por Sucursal", x = "Sucursal", y = "Monto (MXN)", fill = "Rubro") +
+  tema_casa_cometa
+print(g2)
+cat("\n\n")
+
+cat("## Evolución Mensual y Top 3 Meses\n\n")
+if ("Mes" %in% colnames(empresa)) {
+  tabla_top3_mes <- top3_meses
+  tabla_top3_mes[["Ventas"]]   <- dollar(tabla_top3_mes[["Ventas"]])
+  tabla_top3_mes[["Utilidad"]] <- dollar(tabla_top3_mes[["Utilidad"]])
+  print(kable(tabla_top3_mes, row.names = FALSE, col.names = c("Mes", "Ventas", "Ganancia"),
+              caption = "Top 3 Meses con Mayores Ventas", align = c("l", "r", "r")))
+  cat("\n\n")
+
+  g3 <- ggplot(resumen_mes, aes(x = Mes, group = 1)) +
+    geom_line(aes(y = Ventas, color = "Ventas"), linewidth = 1.2) +
+    geom_point(aes(y = Ventas, color = "Ventas"), size = 3) +
+    geom_line(aes(y = Utilidad, color = "Ganancia"), linewidth = 1.2) +
+    geom_point(aes(y = Utilidad, color = "Ganancia"), size = 3) +
+    scale_color_manual(values = c("Ventas" = "#7FA8D6", "Ganancia" = "#A689E1")) +
+    scale_y_continuous(labels = dollar_format()) +
+    labs(title = "Evolución Mensual de Ventas y Ganancias", x = "Mes", y = "Importe (MXN)", color = "") +
+    tema_casa_cometa
+  print(g3)
+  cat("\n\n")
+}
+
+cat("## Productos Más Rentables y Productos con Mayores Gastos\n\n")
+g4 <- ggplot(top10_prod, aes(x = reorder(Producto, Utilidad), y = Utilidad)) +
+  geom_col(fill = "#C3B1E1", color = "#6B5B95", width = 0.65) +
+  geom_text(aes(label = dollar(Utilidad)), hjust = -0.1, size = 3.2, color = "#4B3F72", fontface = "bold") +
+  coord_flip() +
+  scale_y_continuous(labels = dollar_format(), expand = expansion(mult = c(0, 0.2))) +
+  labs(title = "Top 10 Productos por Ganancia", x = "", y = "Ganancia Neta (MXN)") +
+  tema_casa_cometa
+print(g4)
+cat("\n\n")
+
+tabla_gastos_prod <- top5_gastos_prod[, c("Producto", "Unidades", "Ventas", "Gastos", "Utilidad")]
+tabla_gastos_prod[["Unidades"]] <- format(tabla_gastos_prod[["Unidades"]], big.mark = ",")
+tabla_gastos_prod[["Ventas"]]   <- dollar(tabla_gastos_prod[["Ventas"]])
+tabla_gastos_prod[["Gastos"]]   <- dollar(tabla_gastos_prod[["Gastos"]])
+tabla_gastos_prod[["Utilidad"]] <- dollar(tabla_gastos_prod[["Utilidad"]])
+print(kable(tabla_gastos_prod, row.names = FALSE, col.names = c("Producto", "Unidades", "Ventas", "Gastos", "Ganancia"),
+            caption = "Top 5 Productos con Mayores Gastos", align = c("l", "r", "r", "r", "r")))
+cat("\n\n")
+
+cat("## Canales Comerciales, Categorías, Formas de Pago y Pérdidas\n\n")
+if ("Canal" %in% colnames(empresa)) {
+  conteo_canal <- as.data.frame(table(empresa[["Canal"]]))
+  colnames(conteo_canal) <- c("Canal", "Registros")
+  canal_df <- merge(conteo_canal, aggregate(cbind(Ventas, Utilidad) ~ Canal, empresa, sum), by = "Canal")
+  canal_df[["Margen"]]    <- paste0(round((canal_df[["Utilidad"]] / canal_df[["Ventas"]]) * 100, 1), "%")
+  canal_df[["Registros"]] <- format(canal_df[["Registros"]], big.mark = ",")
+  canal_df[["Ventas"]]    <- dollar(canal_df[["Ventas"]])
+  canal_df[["Utilidad"]]  <- dollar(canal_df[["Utilidad"]])
+  print(kable(canal_df, col.names = c("Canal", "Ventas (Cant.)", "Total Vendido", "Ganancia", "Margen"),
+              caption = "Ventas y Rentabilidad por Canal", align = c("l", "r", "r", "r", "r")))
+  cat("\n\n")
+}
+
+if ("Categoria" %in% colnames(empresa)) {
+  cat_df <- as.data.frame(sort(table(empresa[["Categoria"]]), decreasing = TRUE))
+  colnames(cat_df) <- c("Categoría", "Registros_Venta")
+  cat_df[["Registros_Venta"]] <- format(cat_df[["Registros_Venta"]], big.mark = ",")
+  print(kable(cat_df, row.names = FALSE, caption = "Categorías con Mayores Registros de Venta", align = c("l", "r")))
+  cat("\n\n")
+}
+
+if ("FormaPago" %in% colnames(empresa)) {
+  conteo_pago <- as.data.frame(table(empresa[["FormaPago"]]))
+  colnames(conteo_pago) <- c("FormaPago", "Transacciones")
+  pago_df <- merge(conteo_pago, aggregate(Ventas ~ FormaPago, empresa, sum), by = "FormaPago")
+  pago_df <- pago_df[order(-pago_df[["Transacciones"]]), ]
+  pago_df[["Porcentaje"]] <- round((pago_df[["Ventas"]] / sum(pago_df[["Ventas"]])) * 100, 1)
+  
+  tabla_pago <- pago_df
+  tabla_pago[["Transacciones"]] <- format(tabla_pago[["Transacciones"]], big.mark = ",")
+  tabla_pago[["Ventas"]]        <- dollar(tabla_pago[["Ventas"]])
+  tabla_pago[["Porcentaje"]]    <- paste0(tabla_pago[["Porcentaje"]], "%")
+  print(kable(tabla_pago, row.names = FALSE, col.names = c("Forma de Pago", "Frecuencia", "Total Vendido", "% Venta"),
+              caption = "Formas de Pago Más Utilizadas y Total Vendido", align = c("l", "r", "r", "r")))
+  cat("\n\n")
+  
+  g5 <- ggplot(pago_df, aes(x = "", y = Ventas, fill = FormaPago)) +
+    geom_col(width = 1, color = "white", linewidth = 1) +
+    coord_polar(theta = "y") +
+    geom_text(aes(label = paste0(Porcentaje, "%")), position = position_stack(vjust = 0.5),
+              color = "#3B3355", fontface = "bold", size = 4) +
+    scale_fill_manual(values = c("#A7C7E7", "#C3B1E1", "#B5EAD7", "#F3D1F4", "#FFDFBA")) +
+    labs(title = "Distribución de Ventas por Forma de Pago", fill = "Forma de Pago") +
+    theme_void() +
+    theme(plot.title = element_text(face = "bold", color = "#4B3F72", hjust = 0.5, size = 13))
+  print(g5)
+  cat("\n\n")
+}
+
+cat(paste0("Se detectaron **", format(num_perdidas, big.mark = ","), "** operaciones con pérdida, generando un impacto acumulado de **", dollar(impacto_perdidas), "**.\n\n"))
+cat("\\newpage\n")
+
+cat("# Fase 4 (RAFA): Acción, Hallazgos y Conclusiones\n\n")
+cat("## Hallazgos Principales\n\n")
+cat(paste0("* **Folios diferentes:** **", format(res_cuantos_dif, big.mark = ","), "** folios únicos.\n"))
+cat(paste0("* **Folios distintos repetidos:** **", format(res_cuantos_rep, big.mark = ","), "** folios duplicados.\n"))
+cat(paste0("* **Sucursal con mayor ganancia:** **", suc_max, "** (**", val_suc_max, "**).\n"))
+cat(paste0("* **Sucursal con menor ganancia:** **", suc_min, "** (**", val_suc_min, "**).\n"))
+cat(paste0("* **Producto más vendido:** **", prod_max, "** (**", unid_prod_max, "** unidades).\n"))
+cat(paste0("* **Producto menos vendido:** **", prod_min, "** (**", unid_prod_min, "** unidades).\n"))
+if ("Mes" %in% colnames(empresa)) {
+  cat(paste0("* **Mes con mayores ventas:** **", resumen_mes[["Mes"]][which.max(resumen_mes[["Ventas"]])], "** (", dollar(max(resumen_mes[["Ventas"]])), ").\n"))
+  cat(paste0("* **Mes con menores ventas:** **", resumen_mes[["Mes"]][which.min(resumen_mes[["Ventas"]])], "** (", dollar(min(resumen_mes[["Ventas"]])), ").\n\n"))
+}
+
+cat("## Conclusiones y Recomendaciones Estratégicas\n\n")
+cat(paste0("1. **Rentabilidad Global:** **CASA COMETA** registra ventas por **", dollar(ventas_totales), "** y ganancia neta de **", dollar(utilidad_total), "**, alcanzando un margen global del **", margen_global, "%**.\n"))
+cat(paste0("2. **Equilibrio entre Sucursales:** Replicar las prácticas operativas de **", suc_max, "** en **", suc_min, "** para elevar su contribución neta.\n"))
+cat("3. **Estacionalidad:** Reforzar promociones y campañas en los meses valle para evitar caídas en el flujo de ingresos, tomando como referencia los 3 meses líderes.\n")
+cat(paste0("4. **Control de Pérdidas y Folios:** Auditar las **", num_perdidas, "** operaciones negativas y verificar los **", res_cuantos_rep, "** folios repetidos para asegurar la trazabilidad contable.\n"))
+cat("5. **Portafolio y Gastos:** Priorizar inventario en los 10 productos más rentables y optimizar los gastos operativos de los 5 productos con mayor costo de operación.\n")
+```
+
